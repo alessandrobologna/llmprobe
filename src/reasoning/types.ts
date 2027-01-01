@@ -73,7 +73,10 @@ export interface ReasoningReport {
   stopped: number;
   error: number;
   maxTokens: number;
-  temperature: number;
+  /** Sampling temperature sent on every question; null when `--sampling default` omitted it. */
+  temperature: number | null;
+  /** Set when `--sampling` ran the eval off the greedy path. */
+  samplingNote?: string | null;
   /** Effort asked for on every question; null when --reasoning off. */
   reasoningEffort: ReasoningEffort | null;
   /** The engine 400'd the effort param, so the run fell back to the engine's default. */
@@ -86,6 +89,13 @@ export interface ReasoningReport {
   scopeNote: string | null;
   /** Set when the run stopped early; the completed cases are still reported. */
   aborted: { reason: "budget" | "unreachable"; message: string } | null;
+}
+
+/** "temperature 0" or "server default sampling" for reports. */
+export function reasoningSamplingLabel(r: ReasoningReport): string {
+  return r.temperature === null
+    ? "server default sampling"
+    : `temperature ${r.temperature}`;
 }
 
 /** ", reasoning medium" / ", reasoning medium (rejected by the engine)" / "". */

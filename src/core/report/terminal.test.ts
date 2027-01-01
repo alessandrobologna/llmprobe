@@ -365,4 +365,44 @@ describe("renderReport", () => {
     expect(out).toContain("ENGINE CONFORMANCE");
     expect(out).toContain("MODEL CAPABILITY");
   });
+
+  test("renders server default sampling caveats on benchmark and reasoning sections", () => {
+    const note =
+      "server default sampling (temperature and top_p omitted) — not comparable to greedy runs";
+    const out = render(benched({ samplingNote: note }));
+    expect(out).toContain(`⚠ ${note}`);
+
+    const withReasoning = render(
+      fixture({
+        reasoning: {
+          suite: "core",
+          passed: 1,
+          total: 2,
+          stopped: 0,
+          error: 0,
+          maxTokens: 16000,
+          temperature: null,
+          samplingNote: note,
+          reasoningEffort: "medium",
+          reasoningEffortRejected: false,
+          bySource: [
+            {
+              source: "GPQA Diamond",
+              passed: 1,
+              failed: 1,
+              stopped: 0,
+              error: 0,
+              total: 2,
+            },
+          ],
+          cases: [],
+          scopeNote: null,
+          aborted: null,
+        },
+      }),
+    );
+    expect(withReasoning).toContain("server default sampling");
+    expect(withReasoning).not.toContain("temperature null");
+    expect(withReasoning).toContain(`⚠ ${note}`);
+  });
 });

@@ -545,7 +545,7 @@ export interface BenchReport {
    * (the engine ignored the flags). Methodology must be visible, never silent.
    */
   decodeLengthNote?: string | null;
-  /** Set when a --sampling preset ran the benchmark non-greedily. */
+  /** Set when --sampling ran the benchmark off the greedy path (`default` or a preset). */
   samplingNote?: string | null;
   /** Set when --rungs or --runs changed the ladder or the repetition count. */
   runsNote?: string | null;

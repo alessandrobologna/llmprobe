@@ -40,7 +40,8 @@ export function reasoningSection(r: ReasoningReport): string {
         <h2>Reasoning <span class="tag">model</span></h2>
         <div class="score">${r.passed}/${r.total}</div>
       </div>
-      <p class="lede">Hard-question accuracy, informational and never scored. The ${r.suite} suite, up to ${r.maxTokens} tokens per question at temperature ${r.temperature}${effortNote(r)}. "Out of tokens" means the answer line never came, which is a budget fact, not a wrong answer.</p>
+      <p class="lede">Hard-question accuracy, informational and never scored. The ${r.suite} suite, up to ${r.maxTokens} tokens per question ${r.temperature === null ? "with server default sampling" : `at temperature ${r.temperature}`}${effortNote(r)}. "Out of tokens" means the answer line never came, which is a budget fact, not a wrong answer.</p>
+      ${r.samplingNote ? `<p class="fine">⚠ ${esc(r.samplingNote)}</p>` : ""}
       ${r.scopeNote ? `<p class="fine">⚠ ${esc(r.scopeNote)}</p>` : ""}
       <div class="conf-table-wrap">
         <table class="drill-table">

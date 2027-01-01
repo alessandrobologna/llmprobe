@@ -22,9 +22,9 @@ export interface RunConfig {
    */
   reasoningHeadroom: number;
   /**
-   * Sampling for benchmark requests. Absent means greedy (temperature 0). Set
-   * from a --sampling preset so the benchmark can exercise the engine's real
-   * sampling path instead of the greedy shortcut.
+   * Sampling for benchmark requests. Absent means greedy (`temperature: 0`).
+   * Set from `--sampling` — either `default` (omits `temperature` and `top_p`
+   * so the engine runs its own defaults) or a named preset.
    */
   benchSampling?: BenchSampling;
   /**
@@ -56,7 +56,8 @@ export interface RunConfig {
 
 export interface BenchSampling {
   name: string;
-  temperature: number;
+  /** Omitted for `default` so the engine uses its own sampling defaults. */
+  temperature?: number;
   topP?: number;
 }
 

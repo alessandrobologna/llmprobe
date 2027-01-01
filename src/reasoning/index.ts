@@ -131,8 +131,11 @@ export interface ReasoningOptions {
   suite?: ReasoningSuite;
   /** Cap for every question. Unset: the case's own cap, else DEFAULT_MAX_TOKENS. */
   maxTokens?: number;
-  temperature: number;
+  /** Omitted when `--sampling default` lets the server use its own sampling defaults. */
+  temperature?: number;
   topP?: number;
+  /** Set when `--sampling` ran the eval off the greedy path. */
+  samplingNote?: string | null;
   /** The --reasoning effort asked for, kept for the report when the engine rejected it. */
   reasoningAsked?: ReasoningEffort;
   limit?: number;
@@ -186,7 +189,9 @@ export async function runReasoning(
           system: SYSTEM_PROMPT,
           turns: [{ type: "user" as const, text: buildPrompt(tc) }],
           maxTokens: capFor(tc),
-          temperature: opts.temperature,
+          ...(opts.temperature !== undefined
+            ? { temperature: opts.temperature }
+            : {}),
           ...(opts.topP !== undefined ? { topP: opts.topP } : {}),
           allowReasoning: false,
         };
@@ -318,7 +323,8 @@ export async function runReasoning(
     stopped: count("stopped"),
     error: count("error"),
     maxTokens: Math.max(0, ...cases.map(capFor)),
-    temperature: opts.temperature,
+    temperature: opts.temperature ?? null,
+    samplingNote: opts.samplingNote ?? null,
     reasoningEffort: ctx.config.reasoningEffort ?? opts.reasoningAsked ?? null,
     reasoningEffortRejected: ctx.config.reasoningEffortRejected ?? false,
     thinkingOff: ctx.config.thinkingOff ?? null,
