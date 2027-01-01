@@ -420,4 +420,42 @@ describe("renderHtml — benchmark runs", () => {
     expect(html).toContain('id="agentic"');
     expect(html).not.toContain('id="performance"');
   });
+
+  test("renders server default sampling caveats on performance and reasoning cards", () => {
+    const note =
+      "server default sampling (temperature and top_p omitted) — not comparable to greedy runs";
+    const report = benchOnlyReport();
+    report.bench!.samplingNote = note;
+    report.reasoning = {
+      suite: "core",
+      passed: 1,
+      total: 2,
+      stopped: 0,
+      error: 0,
+      maxTokens: 16000,
+      temperature: null,
+      samplingNote: note,
+      reasoningEffort: "medium",
+      reasoningEffortRejected: false,
+      bySource: [
+        {
+          source: "GPQA Diamond",
+          passed: 1,
+          failed: 1,
+          stopped: 0,
+          error: 0,
+          total: 2,
+        },
+      ],
+      cases: [],
+      scopeNote: null,
+      aborted: null,
+    };
+
+    const html = renderHtml(report);
+
+    expect(html).toContain(`⚠ ${note}`);
+    expect(html).toContain("with server default sampling");
+    expect(html).not.toContain("at temperature null");
+  });
 });

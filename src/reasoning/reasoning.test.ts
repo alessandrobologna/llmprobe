@@ -475,6 +475,25 @@ describe("reasoning effort", () => {
     expect(report.reasoningEffort).toBe("medium");
     expect(report.reasoningEffortRejected).toBe(true);
   });
+
+  test("omits temperature and top_p when running with server default sampling", async () => {
+    engine = await startMockEngine();
+    const note =
+      "server default sampling (temperature and top_p omitted) — not comparable to greedy runs";
+    const report = await runReasoning(contextFor(engine.url), {
+      maxTokens: 64,
+      samplingNote: note,
+      sequence: "1,2",
+    });
+
+    expect(engine.chatBodies).toHaveLength(2);
+    for (const body of engine.chatBodies) {
+      expect("temperature" in body).toBe(false);
+      expect("top_p" in body).toBe(false);
+    }
+    expect(report.temperature).toBeNull();
+    expect(report.samplingNote).toBe(note);
+  });
 });
 
 describe("runReasoning code suite", () => {

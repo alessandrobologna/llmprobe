@@ -11,7 +11,11 @@ import {
   CODE_INSTRUCTION,
   COUNT_INSTRUCTION,
   PREFIX_CACHE_SEED,
+  SAMPLING_PRESETS,
+  formatSamplingLabel,
+  formatSamplingNote,
   parseRungs,
+  parseSampling,
   runBenchmark,
 } from "./index";
 
@@ -872,4 +876,119 @@ describe("the prefix-cache chain and the unseen-text prefill", () => {
     );
     for (const tag of tagsA) expect(tagsC.has(tag)).toBe(false);
   }, 60_000);
+
+  test("--sampling default omits temperature and top_p from every bench request", async () => {
+    engine = await startMockEngine();
+    const root = normalizeRoot(engine.url);
+
+    const runWith = async (benchSampling?: RunConfig["benchSampling"]) => {
+      const start = engine!.chatBodies.length;
+      const config: RunConfig = {
+        baseUrl: `${root}/v1`,
+        apiKey: "",
+        model: "mock-model-12b",
+        timeoutMs: 15_000,
+        depth: "quick",
+        reasoningHeadroom: 0,
+        benchSettleMs: 0,
+        benchRuns: 1,
+        ...(benchSampling ? { benchSampling } : {}),
+      };
+      const ctx = createContext({
+        config,
+        client: new EngineClient(config),
+        adapters: new Map<string, SurfaceAdapter>(
+          ADAPTERS.map((a) => [a.id, a]),
+        ),
+        present: new Set(["models", "chat"]),
+        evalSurface: primarySurface(new Set(["chat"])),
+      });
+      const report = await runBenchmark(ctx, false);
+      const bodies = engine!.chatBodies.slice(start);
+      return { report: report!, bodies };
+    };
+
+    const greedy = await runWith();
+    expect(greedy.bodies.length).toBeGreaterThan(0);
+    for (const body of greedy.bodies) {
+      expect(body.temperature).toBe(0);
+      expect("top_p" in body).toBe(false);
+    }
+    expect(greedy.report.samplingNote).toBeNull();
+
+    const serverDefault = await runWith(SAMPLING_PRESETS.default);
+    expect(serverDefault.bodies.length).toBeGreaterThan(0);
+    for (const body of serverDefault.bodies) {
+      expect("temperature" in body).toBe(false);
+      expect("top_p" in body).toBe(false);
+    }
+    expect(serverDefault.report.samplingNote).toBe(
+      "server default sampling (temperature and top_p omitted) — not comparable to greedy runs",
+    );
+
+    const balanced = await runWith(SAMPLING_PRESETS.balanced);
+    expect(balanced.bodies.length).toBeGreaterThan(0);
+    for (const body of balanced.bodies) {
+      expect(body.temperature).toBe(0.7);
+      expect(body.top_p).toBe(0.95);
+    }
+    expect(balanced.report.samplingNote).toBe(
+      'sampled with the "balanced" preset (temperature 0.7, top_p 0.95) — not comparable to greedy runs',
+    );
+  }, 60_000);
+
+  test("parseSampling and sampling formatters cover default, presets, and errors", () => {
+    expect(parseSampling("default")).toEqual({ name: "default" });
+    expect(parseSampling("precise")).toEqual({
+      name: "precise",
+      temperature: 0.2,
+      topP: 0.9,
+    });
+    expect(parseSampling("balanced")).toEqual({
+      name: "balanced",
+      temperature: 0.7,
+      topP: 0.95,
+    });
+    expect(parseSampling("creative")).toEqual({
+      name: "creative",
+      temperature: 1.0,
+      topP: 0.95,
+    });
+    expect(() => parseSampling("bogus")).toThrow(
+      /--sampling needs one of: default, precise, balanced, creative/,
+    );
+    expect(() => parseSampling("toString")).toThrow(/--sampling needs one of:/);
+
+    expect(formatSamplingLabel()).toBe("greedy (temperature 0)");
+    expect(formatSamplingLabel(SAMPLING_PRESETS.default)).toBe(
+      "engine default (temperature and top_p omitted)",
+    );
+    expect(formatSamplingLabel(SAMPLING_PRESETS.balanced)).toBe(
+      "balanced (temperature 0.7, top_p 0.95)",
+    );
+    expect(formatSamplingNote(SAMPLING_PRESETS.default)).toContain(
+      "not comparable to greedy runs",
+    );
+    expect(formatSamplingNote(SAMPLING_PRESETS.creative)).toBe(
+      'sampled with the "creative" preset (temperature 1, top_p 0.95) — not comparable to greedy runs',
+    );
+
+    // Every chat-shaped adapter omits both keys when temperature and topP are absent.
+    const cfg = {
+      baseUrl: "http://localhost:8080/v1",
+      apiKey: "",
+      model: "m",
+      timeoutMs: 1000,
+      depth: "quick" as const,
+      reasoningHeadroom: 0,
+    };
+    for (const adapter of ADAPTERS) {
+      const body = adapter.buildBody(
+        { turns: [{ type: "user", text: "hi" }], maxTokens: 32 },
+        cfg,
+      );
+      expect("temperature" in body).toBe(false);
+      expect("top_p" in body).toBe(false);
+    }
+  });
 });

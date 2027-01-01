@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 import pkg from "../package.json" with { type: "json" };
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   ADAPTERS,
@@ -91,7 +97,14 @@ import {
   scoreCoverage,
 } from "../src/core/score";
 import { runAgentic } from "../src/agentic/index";
-import { SAMPLING_PRESETS, parseRungs, runBenchmark } from "../src/bench/index";
+import {
+  formatSamplingLabel,
+  formatSamplingNote,
+  parseRungs,
+  parseSampling,
+  runBenchmark,
+  SAMPLING_PRESETS,
+} from "../src/bench/index";
 import { describeConcurrent } from "../src/bench/stats";
 import { runFidelity, runKldFingerprint } from "../src/fidelity/index";
 import { KLD_8CAT_TOKENS, type KldSuite } from "../src/fidelity/kld-prompts";
@@ -106,7 +119,7 @@ import { ALL_EVALS } from "../src/evals/index";
 
 import { runLanguage } from "../src/language/index";
 
-interface Args {
+export interface Args {
   languageOnly?: boolean;
   target?: string;
   apiKey?: string;
@@ -118,7 +131,7 @@ interface Args {
   bench: boolean;
   /** Run the benchmark and nothing else — no conformance, evals, agentic or fidelity. */
   benchOnly: boolean;
-  /** Named --sampling preset for the benchmark; absent means greedy (temperature 0). */
+  /** Named --sampling mode ("default" or a preset); absent means greedy (temperature 0). */
   sampling?: string;
   /** Reasoning accuracy eval (GPQA / SuperGPQA / AIME / COMPSEC subsets); opt-in. */
   eval: boolean;
@@ -181,7 +194,7 @@ interface Args {
   version: boolean;
 }
 
-function parseArgs(argv: string[]): Args {
+export function parseArgs(argv: string[]): Args {
   const args: Args = {
     depth: "default",
     json: false,
@@ -337,17 +350,14 @@ function parseArgs(argv: string[]): Args {
         args.concurrency = n;
         break;
       }
-      case "--sampling": {
-        const preset = value();
-        if (!(preset in SAMPLING_PRESETS)) {
-          console.error(
-            `--sampling needs one of: ${Object.keys(SAMPLING_PRESETS).join(", ")}`,
-          );
+      case "--sampling":
+        try {
+          args.sampling = parseSampling(value()).name;
+        } catch (err) {
+          console.error(err instanceof Error ? err.message : String(err));
           process.exit(1);
         }
-        args.sampling = preset;
         break;
-      }
       case "--rungs":
         try {
           args.rungs = parseRungs(value());
@@ -556,13 +566,14 @@ Options:
                         In the benchmark, each timed scenario (decode, prefill,
                         speculative) and context rung also runs once as a burst
                         of n streams, after its serial runs
-      --sampling <p>    Sampling preset for benchmark and eval requests, to check the
+      --sampling <p>    Sampling for benchmark and eval requests, to check the
                         engine off the greedy path. Not comparable to greedy
                         runs; the report says so. One of:
+                          default    omit temperature and top_p (engine default)
                           precise    t=0.2, top_p 0.9
                           balanced   t=0.7, top_p 0.95
                           creative   t=1.0, top_p 0.95
-                        Default: greedy (t=0)
+                        Default when omitted: greedy (t=0)
       --rungs <list>    Context-ladder sizes to run, e.g. 8k,16k or 32,64.
                         Any size, on or off the default ladder (128k, 320k).
                         Replaces the default (512-16k) or --full (512-64k)
@@ -1021,9 +1032,7 @@ async function probeModel(
               : args.reasoning === "default"
                 ? "engine default"
                 : "on";
-    const sampling = args.sampling
-      ? `${args.sampling} (temperature ${SAMPLING_PRESETS[args.sampling]!.temperature}, top_p ${SAMPLING_PRESETS[args.sampling]!.topP})`
-      : "greedy (temperature 0)";
+    const sampling = formatSamplingLabel(baseConfig.benchSampling);
     const rows = [
       ["thinking", thinkingLine],
       ["reasoning", args.reasoning === "none" ? "off" : args.reasoning],
@@ -1467,14 +1476,18 @@ async function probeModel(
     const sampling = args.sampling
       ? SAMPLING_PRESETS[args.sampling]
       : undefined;
+    const evalTemperature = sampling ? sampling.temperature : 0;
     try {
       reasoning = await runReasoning(ctx, {
         suite: args.evalSuite,
         ...(args.evalMaxTokens !== undefined
           ? { maxTokens: args.evalMaxTokens }
           : {}),
-        temperature: sampling?.temperature ?? 0,
+        ...(evalTemperature !== undefined
+          ? { temperature: evalTemperature }
+          : {}),
         ...(sampling?.topP !== undefined ? { topP: sampling.topP } : {}),
+        ...(sampling ? { samplingNote: formatSamplingNote(sampling) } : {}),
         ...(args.reasoning !== "default"
           ? { reasoningAsked: args.reasoning }
           : {}),
@@ -2301,7 +2314,21 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((error) => {
-  console.error("Fatal error:", error);
-  process.exit(2);
-});
+function isDirectRun(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      realpathSync(resolve(process.argv[1])) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
+  main().catch((error) => {
+    console.error("Fatal error:", error);
+    process.exit(2);
+  });
+}

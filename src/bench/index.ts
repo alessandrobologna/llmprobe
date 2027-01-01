@@ -70,15 +70,59 @@ import {
  */
 
 /**
- * --sampling presets. The default (no flag) stays greedy so runs are
- * reproducible; these exist to check an engine still performs when it has to
- * actually sample, at the settings people run coding models with.
+ * --sampling options. Omitting the flag stays greedy (`temperature: 0`) so
+ * runs are reproducible. `default` omits both `temperature` and `top_p` so the
+ * engine runs its own default sampling settings (mirroring `--reasoning
+ * default`); named presets exercise explicit sampling parameters.
  */
 export const SAMPLING_PRESETS: Record<string, BenchSampling> = {
+  default: { name: "default" },
   precise: { name: "precise", temperature: 0.2, topP: 0.9 },
   balanced: { name: "balanced", temperature: 0.7, topP: 0.95 },
   creative: { name: "creative", temperature: 1.0, topP: 0.95 },
 };
+
+export function parseSampling(spec: string): BenchSampling {
+  if (Object.hasOwn(SAMPLING_PRESETS, spec)) {
+    return SAMPLING_PRESETS[spec]!;
+  }
+  throw new Error(
+    `--sampling needs one of: ${Object.keys(SAMPLING_PRESETS).join(", ")}`,
+  );
+}
+
+/** Human-readable startup banner line for the active sampling mode. */
+export function formatSamplingLabel(sampling?: BenchSampling): string {
+  if (!sampling) return "greedy (temperature 0)";
+  if (sampling.temperature === undefined && sampling.topP === undefined) {
+    return "engine default (temperature and top_p omitted)";
+  }
+  const params = [
+    sampling.temperature !== undefined
+      ? `temperature ${sampling.temperature}`
+      : null,
+    sampling.topP !== undefined ? `top_p ${sampling.topP}` : null,
+  ].filter(Boolean);
+  return `${sampling.name} (${params.join(", ")})`;
+}
+
+/** Caveat line recorded on benchmark/eval reports when running off the greedy path. */
+export function formatSamplingNote(sampling: BenchSampling): string {
+  if (sampling.temperature === undefined && sampling.topP === undefined) {
+    return "server default sampling (temperature and top_p omitted) — not comparable to greedy runs";
+  }
+  const params = [
+    sampling.temperature !== undefined
+      ? `temperature ${sampling.temperature}`
+      : null,
+    sampling.topP !== undefined ? `top_p ${sampling.topP}` : null,
+  ].filter(Boolean);
+  return (
+    `sampled with the "${sampling.name}" preset` +
+    (params.length > 0 ? ` (${params.join(", ")})` : "") +
+    " — not comparable to greedy runs"
+  );
+}
 
 const K = 3;
 const DECODE_TOKENS = 192;
@@ -436,12 +480,13 @@ async function timedRun(
 ): Promise<RunSample> {
   const adapter = ctx.adapters.get(surface)!;
   const sampling = ctx.config.benchSampling;
+  const temperature = sampling ? sampling.temperature : 0;
   const body = {
     ...adapter.buildBody(
       {
         ...(system !== undefined ? { system } : {}),
         turns: typeof text === "string" ? [{ type: "user", text }] : text,
-        temperature: sampling?.temperature ?? 0,
+        ...(temperature !== undefined ? { temperature } : {}),
         ...(sampling?.topP !== undefined ? { topP: sampling.topP } : {}),
         maxTokens,
         includeUsage: true,
@@ -1418,11 +1463,7 @@ export async function runBenchmark(
     decodeTokPerSec: decodeStat,
     streamCaveat,
     decodeLengthNote,
-    samplingNote: sampling
-      ? `sampled with the "${sampling.name}" preset (temperature ${sampling.temperature}` +
-        (sampling.topP !== undefined ? `, top_p ${sampling.topP})` : ")") +
-        " — not comparable to greedy runs"
-      : null,
+    samplingNote: sampling ? formatSamplingNote(sampling) : null,
     runsNote:
       custom.length > 0
         ? `custom setup: ${custom.join(", ")} — not comparable to default runs`
